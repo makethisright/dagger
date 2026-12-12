@@ -2,7 +2,10 @@
 
 **Dagger** is a declarative DAG-based prompt assembler, multi-connection turn orchestrator, and out-of-band swipe-aligned tracker plugin for [Lumiverse](https://github.com/prolix-oc/Lumiverse) (**Spindle**).
 
-See [docs/SPEC.md](docs/SPEC.md) for the complete architecture, schema (`schemaVersion: 1`), and Lumiverse/Spindle lifecycle specification.
+See:
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Architecture overview (packages, two-phase execution, caching, provider adapter, tracker storage)
+- [docs/PRESET_AUTHORING.md](docs/PRESET_AUTHORING.md) — User-facing preset authoring guide (YAML/JSON schema, nodes, expressions, trackers, recipes)
+- [docs/SPEC.md](docs/SPEC.md) — Full v1 specification & v1.1+ roadmap
 
 ## Highlights
 
