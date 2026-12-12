@@ -15,7 +15,8 @@
     "validate": "bun run packages/cli/src/index.ts validate",
     "dry-run": "bun run packages/cli/src/index.ts dry-run",
     "mock-llm": "bun run scripts/mock-llm-server.ts",
-    "harness": "bun run scripts/lumiverse-harness.ts"
+    "harness": "bun run scripts/lumiverse-harness.ts",
+    "e2e": "bun run scripts/e2e-dagger.ts"
   },
   "dependencies": {
     "yaml": "^2.7.0"

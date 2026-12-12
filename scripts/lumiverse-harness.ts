@@ -65,6 +65,8 @@ async function main() {
   console.log(`[harness] Mock OpenAI LLM listening on http://127.0.0.1:${mockServer.port}/v1`);
 
   // 5. Start isolated Lumiverse server
+  const OWNER_USERNAME = process.env.OWNER_USERNAME || 'admin';
+  const OWNER_PASSWORD = process.env.OWNER_PASSWORD || 'dagger-e2e-pass-123';
   const frontendDist = join(LUMIVERSE_DIR, 'frontend', 'dist');
   const lumiProc = Bun.spawn(['bun', 'run', 'src/index.ts'], {
     cwd: LUMIVERSE_DIR,
@@ -72,6 +74,8 @@ async function main() {
       ...process.env,
       PORT: String(PORT),
       DATA_DIR,
+      OWNER_USERNAME,
+      OWNER_PASSWORD,
       ...(existsSync(frontendDist) ? { FRONTEND_DIR: frontendDist } : {}),
     },
     stdout: 'inherit',

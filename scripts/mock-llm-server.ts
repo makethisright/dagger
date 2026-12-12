@@ -55,8 +55,12 @@ function buildMockReply(body: Record<string, any>): string {
     return JSON.stringify({ delta: -5 });
   }
 
+  // Voice nodes identify themselves in their first system message. The main
+  // reply prompt also contains voice names (inside the Inner Council block),
+  // so matching against the whole prompt would answer it with a voice line.
+  const firstSystem = String(body.messages?.find((m: any) => m?.role === 'system')?.content ?? '');
   for (const [pattern, line] of VOICE_LINES) {
-    if (pattern.test(joined)) return line;
+    if (pattern.test(firstSystem)) return line;
   }
 
   // Main RP reply — acknowledge any Inner Council directives subtly!
