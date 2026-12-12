@@ -1,0 +1,26 @@
+{
+  "name": "dagger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "bun run build:backend && bun run build:frontend",
+    "build:backend": "bun build packages/plugin/src/backend.ts --target bun --outfile dist/backend.js",
+    "build:frontend": "bun build packages/plugin/src/frontend.ts --target browser --outfile dist/frontend.js",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "validate": "bun run packages/cli/src/index.ts validate",
+    "dry-run": "bun run packages/cli/src/index.ts dry-run"
+  },
+  "dependencies": {
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "lumiverse-spindle-types": "^0.6.49",
+    "typescript": "^5.8.2"
+  }
+}
