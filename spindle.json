@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "name": "Dagger",
+  "identifier": "dagger",
+  "description": "Declarative DAG prompt assembler, multi-connection turn orchestrator, and out-of-band swipe-aligned trackers for Lumiverse.",
+  "author": "makethisright",
+  "github": "https://github.com/makethisright/dagger",
+  "homepage": "https://github.com/makethisright/dagger",
+  "entry_backend": "dist/backend.js",
+  "entry_frontend": "dist/frontend.js",
+  "interceptorTimeoutMs": 180000,
+  "permissions": [
+    "interceptor",
+    "generation",
+    "generation_parameters",
+    "presets",
+    "chats",
+    "chat_mutation"
+  ],
+  "requested_capabilities": []
+}

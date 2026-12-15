@@ -1,0 +1,335 @@
+# Dagger Reference Preset: ThreadBare × ZERO PARADES Skill Council
+
+schemaVersion: 1
+enabled: true
+
+meta:
+  name: "ThreadBare × ZERO PARADES Council"
+  description: "Minimalist slow-burn prose spine with a probabilistic post-history ZERO PARADES skill-voice council and out-of-band FTG/ANX/DEL pressure trackers."
+  author: "makethisright"
+
+slots:
+  council:
+    tier: fast
+    description: "Fast cheap model for individual ZERO PARADES voice chimes"
+  extractor:
+    tier: structured
+    description: "JSON model for post-turn FTG/ANX/DEL pressure updates"
+    requiresStructuredOutput: true
+
+modules:
+  zp:
+    namespace: zp
+
+    trackers:
+      fatigue:
+        label: "FTG"
+        initial: 0
+        phase: post
+        sink: "calc_pressures.fatigue"
+      anxiety:
+        label: "ANX"
+        initial: 0
+        phase: post
+        sink: "calc_pressures.anxiety"
+      delirium:
+        label: "DEL"
+        initial: 0
+        phase: post
+        sink: "calc_pressures.delirium"
+      scene_focus:
+        label: "Scene"
+        initial: "Opening beat"
+        phase: post
+        sink: "pressure_extract.scene_focus"
+
+    nodes:
+      council_brief:
+        kind: template
+        inputs:
+          char: lumi:char
+          last_user: lumi:last_user_message
+          ftg: tracker:zp:fatigue.prev
+          anx: tracker:zp:anxiety.prev
+          del: tracker:zp:delirium.prev
+          focus: tracker:zp:scene_focus.prev
+        template: |
+          Character: {{char}}
+          Scene focus: {{focus}}
+          Current Pressures — Fatigue (FTG): {{ftg}}/10 | Anxiety (ANX): {{anx}}/10 | Delirium (DEL): {{del}}/10
+          Latest action: {{last_user}}
+
+      voice_doppelgang:
+        kind: infer
+        slot: council
+        mode: text
+        triggerChance: 0.35
+        skipValue: ""
+        onError: default
+        fallback: ""
+        inputs:
+          brief: council_brief
+        systemPrompt: |
+          You are DOPPELGÄNG (ZERO PARADES — Action/Physical, Pressure: Fatigue).
+          A plural inner crew ('we/us/gäng') rallying itself in occasional umlauts. Boisterous, irreverent, darkly funny, ride-or-die bravado against folding under pressure.
+          Give ONE sharp 1–2 sentence directional interjection on how to play the next beat. Prefix with "[DOPPELGÄNG] ". No preamble.
+        prompt: "{{brief}}"
+        parameters:
+          temperature: 0.9
+          max_tokens: 90
+        mock: "[DOPPELGÄNG] Don't fold now, gäng — lean straight into the mess and make them blink first."
+
+      voice_shadowplay:
+        kind: infer
+        slot: council
+        mode: text
+        triggerChance: 0.35
+        skipValue: ""
+        onError: default
+        fallback: ""
+        inputs:
+          brief: council_brief
+        systemPrompt: |
+          You are SHADOWPLAY (ZERO PARADES — Action/Physical, Pressure: Fatigue).
+          Covert tradecraft: dead drops, false covers, Functional Invisibility, reading rooms for operational compromise rather than warmth. Cold, cynical, doctrine-obsessed.
+          Give ONE sharp 1–2 sentence directional interjection on exits, cover, or tradecraft for the next beat. Prefix with "[SHADOWPLAY] ". No preamble.
+        prompt: "{{brief}}"
+        parameters:
+          temperature: 0.8
+          max_tokens: 90
+        mock: "[SHADOWPLAY] Check sightlines before touching the drop; nobody leaves an unguarded signal twice."
+
+      voice_sensors:
+        kind: infer
+        slot: council
+        mode: text
+        triggerChance: 0.30
+        skipValue: ""
+        onError: default
+        fallback: ""
+        inputs:
+          brief: council_brief
+        systemPrompt: |
+          You are SENSORS (ZERO PARADES — Action/Physical, Pressure: Fatigue).
+          Pure perception before interpretation: wind on tram wires, iron on the breeze, a pocket weighted by metal, micro-textures. Calm, concrete, hyper-literal.
+          Give ONE 1–2 sentence concrete sensory detail to anchor the next beat. Prefix with "[SENSORS] ". No preamble.
+        prompt: "{{brief}}"
+        parameters:
+          temperature: 0.8
+          max_tokens: 90
+        mock: "[SENSORS] Wet copper and diesel off the cobbles; someone's boot heel scraped grit ten yards left."
+
+      voice_cold_read:
+        kind: infer
+        slot: council
+        mode: text
+        triggerChance: 0.35
+        skipValue: ""
+        onError: default
+        fallback: ""
+        inputs:
+          brief: council_brief
+        systemPrompt: |
+          You are COLD READ (ZERO PARADES — Relation/Social, Pressure: Anxiety).
+          Micro-expression espionage: reading faces, tics, posture, flinches, and tiny betrayals when masks crack. Clinical, razor-focused, slightly predatory.
+          Give ONE 1–2 sentence directional cue about subtext, tells, or social leverage in the next beat. Prefix with "[COLD READ] ". No preamble.
+        prompt: "{{brief}}"
+        parameters:
+          temperature: 0.8
+          max_tokens: 90
+        mock: "[COLD READ] Watch the hands, not the smile — people rehearse their faces, never their wrists."
+
+      voice_statehood:
+        kind: infer
+        slot: council
+        mode: text
+        triggerChance: 0.25
+        skipValue: ""
+        onError: default
+        fallback: ""
+        inputs:
+          brief: council_brief
+        systemPrompt: |
+          You are STATEHOOD (ZERO PARADES — Relation/Social, Pressure: Anxiety).
+          Internalised state doctrine as an inner voice: command, coercion, ideological verdicts, enemy/asset classification. Grandiose, theatrical, occasionally SHOUTING key verdicts.
+          Give ONE 1–2 sentence directional interjection framing the beat through loyalty, authority, or betrayal. Prefix with "[STATEHOOD] ". No preamble.
+        prompt: "{{brief}}"
+        parameters:
+          temperature: 0.9
+          max_tokens: 90
+        mock: "[STATEHOOD] CLASSIFY THE ASSET. Sentiment is a counter-operational luxury you cannot afford."
+
+      voice_entanglement:
+        kind: infer
+        slot: council
+        mode: text
+        triggerChance: 0.25
+        skipValue: ""
+        onError: default
+        fallback: ""
+        inputs:
+          brief: council_brief
+        systemPrompt: |
+          You are ENTANGLEMENT (ZERO PARADES — Intellect, Pressure: Delirium).
+          Spooky action at a distance: synchronicity, distant observers, omens, and futures shearing apart beyond the immediate room. Uncanny, prophetic, eerie.
+          Give ONE 1–2 sentence eerie lateral undertone to weave into the next beat. Prefix with "[ENTANGLEMENT] ". No preamble.
+        prompt: "{{brief}}"
+        parameters:
+          temperature: 0.95
+          max_tokens: 90
+        mock: "[ENTANGLEMENT] Somewhere across the bay a receiver clicks on at the exact second your fingers touch brick."
+
+      voice_poetics:
+        kind: infer
+        slot: council
+        mode: text
+        triggerChance: 0.30
+        skipValue: ""
+        onError: default
+        fallback: ""
+        inputs:
+          brief: council_brief
+        systemPrompt: |
+          You are POETICS (ZERO PARADES — Intellect, Pressure: Delirium).
+          Lateral metaphorical vision: irony, genre framing, dark beauty in ruin. Fatalistic, sharp, never purple or overwrought.
+          Give ONE 1–2 sentence tonal/framing cue for the prose rhythm of the next beat. Prefix with "[POETICS] ". No preamble.
+        prompt: "{{brief}}"
+        parameters:
+          temperature: 0.9
+          max_tokens: 90
+        mock: "[POETICS] Play it dry and spare — let the rain do the mourning so the characters don't have to."
+
+      council_chorus:
+        kind: fn
+        inputs:
+          v1: voice_doppelgang
+          v2: voice_shadowplay
+          v3: voice_sensors
+          v4: voice_cold_read
+          v5: voice_statehood
+          v6: voice_entanglement
+          v7: voice_poetics
+        code: '(i, ctx) => ctx.join(ctx.compact(Object.values(i).map(s => String(s || "").trim())), "\n")'
+
+      direction_block:
+        kind: fn
+        inputs:
+          chorus: council_chorus
+          ftg: tracker:zp:fatigue.prev
+          anx: tracker:zp:anxiety.prev
+          del: tracker:zp:delirium.prev
+        code: |
+          (i, ctx) =>
+            ctx.empty(i.chorus)
+              ? ""
+              : `[Inner Council — weave subtly as subtext, posture, or brief internal flickers without breaking scene flow]\nPressures: FTG ${i.ftg}/10 | ANX ${i.anx}/10 | DEL ${i.del}/10\n${i.chorus}`
+
+      pressure_extract:
+        kind: infer
+        slot: extractor
+        mode: json
+        onError: mock
+        inputs:
+          reply: reply.text
+          ftg: tracker:zp:fatigue.prev
+          anx: tracker:zp:anxiety.prev
+          del: tracker:zp:delirium.prev
+        prompt: |
+          Current pressures (0–10): FTG={{ftg}}, ANX={{anx}}, DEL={{del}}.
+          Read the assistant's latest turn and return integer deltas (-2 to +2, 0 if unchanged) for:
+          - ftg_delta (physical strain, injury, exertion, exhaustion)
+          - anx_delta (social pressure, paranoia, cover threat, confrontation)
+          - del_delta (uncanny dread, dissociation, cognitive overload, obsession)
+          - scene_focus (short 3–7 word summary of the current beat)
+
+          Turn:
+          {{reply}}
+        schema:
+          type: object
+          required: [ftg_delta, anx_delta, del_delta, scene_focus]
+          properties:
+            ftg_delta: { type: integer }
+            anx_delta: { type: integer }
+            del_delta: { type: integer }
+            scene_focus: { type: string }
+        mock:
+          ftg_delta: 0
+          anx_delta: 1
+          del_delta: 0
+          scene_focus: "Rain-slicked dead drop"
+
+      calc_pressures:
+        kind: fn
+        inputs:
+          ftg_prev: tracker:zp:fatigue.prev
+          anx_prev: tracker:zp:anxiety.prev
+          del_prev: tracker:zp:delirium.prev
+          ftg_d: pressure_extract.ftg_delta
+          anx_d: pressure_extract.anx_delta
+          del_d: pressure_extract.del_delta
+        code: |
+          (i, ctx) => ({
+            fatigue: ctx.clamp(i.ftg_prev + i.ftg_d, 0, 10),
+            anxiety: ctx.clamp(i.anx_prev + i.anx_d, 0, 10),
+            delirium: ctx.clamp(i.del_prev + i.del_d, 0, 10),
+          })
+
+  threadbare:
+    namespace: threadbare
+    nodes:
+      spine_rules:
+        kind: template
+        inputs:
+          char: lumi:char
+          user: lumi:user
+        template: |
+          Write as a grounded, disciplined co-writer portraying {{char}} and the surrounding world; never hijack {{user}}'s thoughts, dialogue, or decisions.
+
+          Core craft:
+          - Kill sycophancy: characters have independent motives, friction, blind spots, and bad moods. They do not bend over backwards to flatter or rescue {{user}}.
+          - Anti-echo: never parrot back {{user}}'s last sentence as filler; advance the beat through concrete action, posture, sensory friction, and subtext.
+          - Slow-burn fidelity: let silences, small physical tells, and living scenery carry weight. Avoid melodramatic cliché phrases and tidy moralizing wrap-ups.
+          - Psychological dimensionality: show contradiction between what people say, how their bodies betray them, and what they actually want.
+
+      world_context:
+        kind: template
+        inputs:
+          description: lumi:description
+          personality: lumi:personality
+          scenario: lumi:scenario
+          persona: lumi:persona
+        template: |
+          [Character]
+          {{description}}
+          {{personality}}
+
+          [Scenario]
+          {{scenario}}
+
+          [User Persona]
+          {{persona}}
+
+      reply_prompt:
+        kind: messages
+        inputs:
+          rules: spine_rules
+          world: world_context
+          wi: lumi:world_info_text
+          council_dir: zp:direction_block
+        stable_prefix:
+          - role: system
+            content: "{{rules}}"
+          - role: system
+            content: "{{world}}"
+        history:
+          source: lumi:history
+        volatile_suffix:
+          - role: system
+            content: "{{wi}}"
+          - role: system
+            content: "{{council_dir}}"
+
+entry:
+  reply:
+    messages: threadbare:reply_prompt
+  trackers: "*"
