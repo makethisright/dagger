@@ -1,0 +1,23 @@
+{
+  "name": "dagger",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run build:backend && bun run build:frontend",
+    "build:backend": "bun build src/backend.ts --target bun --outfile dist/backend.js",
+    "build:frontend": "bun build src/frontend.ts --target browser --outfile dist/frontend.js",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "mock-llm": "bun run scripts/mock-llm-server.ts",
+    "harness": "bun run scripts/lumiverse-harness.ts",
+    "e2e": "bun run scripts/e2e-dagger.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "acorn": "^8.19.2",
+    "lumiverse-spindle-types": "^0.6.85",
+    "typescript": "^5.8.2",
+    "yaml": "^2.9.1"
+  }
+}

@@ -46,10 +46,17 @@ function sampleFromSchema(schema: any): unknown {
 
 function buildMockReply(body: Record<string, any>): string {
   const rf = body.response_format;
-  if (rf?.type === 'json_schema') return JSON.stringify(sampleFromSchema(rf.json_schema?.schema));
-  if (rf?.type === 'json_object') return '{}';
-
   const messages: Array<{ role: string; content: unknown }> = Array.isArray(body.messages) ? body.messages : [];
+  const allText = messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
+
+  if (rf?.type === 'json_schema') return JSON.stringify(sampleFromSchema(rf.json_schema?.schema));
+  if (rf?.type === 'json_object') {
+    if (allText.includes('ftg_delta')) {
+      return JSON.stringify({ ftg_delta: 1, anx_delta: 1, del_delta: 0, scene_focus: 'Harbor dead drop' });
+    }
+    return '{}';
+  }
+
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
   const lastText = typeof lastUser?.content === 'string' ? lastUser.content : '';
   return `Mock reply (${messages.length} messages in prompt). Last user message: ${lastText.slice(0, 200)}`;

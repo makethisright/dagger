@@ -1,5 +1,4 @@
 node_modules/
-dist/
 .nix-gc/
 .playwright-mcp/
 .DS_Store
