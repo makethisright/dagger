@@ -5934,13 +5934,26 @@ async function evaluateTargets(targets, opts) {
     }
   };
 }
+function inferBlockLabel(block, node, fallback) {
+  if (block.name?.trim())
+    return block.name.trim();
+  const singleVar = block.content.trim().match(/^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$/);
+  const raw = singleVar ? node.inputs?.[singleVar[1]] ?? singleVar[1] : fallback;
+  const base = raw.split(":").pop()?.split(".")[0] || fallback;
+  return base.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
 function buildMessages(node, inputs, chatHistory) {
   const out = [];
-  for (const block of node.stable_prefix ?? []) {
+  (node.stable_prefix ?? []).forEach((block, i) => {
     const content = interpolate(block.content, inputs).trim();
-    if (content)
-      out.push({ role: block.role, content });
-  }
+    if (content) {
+      out.push({
+        role: block.role,
+        content,
+        __daggerLabel: inferBlockLabel(block, node, `Prefix ${i + 1}`)
+      });
+    }
+  });
   if (node.history !== undefined) {
     const max = node.history.maxMessages;
     const slice = typeof max === "number" && max > 0 ? chatHistory.slice(-max) : chatHistory;
@@ -5948,11 +5961,16 @@ function buildMessages(node, inputs, chatHistory) {
       out.push({ ...m, __isChatHistory: true });
     }
   }
-  for (const block of node.volatile_suffix ?? []) {
+  (node.volatile_suffix ?? []).forEach((block, i) => {
     const content = interpolate(block.content, inputs).trim();
-    if (content)
-      out.push({ role: block.role, content });
-  }
+    if (content) {
+      out.push({
+        role: block.role,
+        content,
+        __daggerLabel: inferBlockLabel(block, node, `Suffix ${i + 1}`)
+      });
+    }
+  });
   return out;
 }
 async function runInferNode(fqId, node, inputs, opts) {
@@ -6441,11 +6459,18 @@ function createDaggerBackend(spindle2) {
       if (!Array.isArray(assembled)) {
         return { messages: inputMessages };
       }
-      const outMessages = assembled;
-      const breakdown = outMessages.map((m, messageIndex) => ({ m, messageIndex })).filter(({ m }) => m.__isChatHistory !== true).map(({ m, messageIndex }, i) => ({
-        messageIndex,
-        name: `Dagger: ${replyRef.fqId} #${i + 1} (${m.role})`
-      }));
+      const rawOut = assembled;
+      const breakdown = [];
+      const outMessages = rawOut.map((m, messageIndex) => {
+        const { __daggerLabel, ...clean } = m;
+        if (m.__isChatHistory !== true) {
+          breakdown.push({
+            messageIndex,
+            name: __daggerLabel || `Block ${breakdown.length + 1}`
+          });
+        }
+        return clean;
+      });
       return {
         messages: outMessages,
         breakdown

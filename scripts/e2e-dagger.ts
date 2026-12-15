@@ -278,6 +278,10 @@ async function main() {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
       setter.call(textarea, ${JSON.stringify(presetYaml)});
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 150));
+
+      const validateBtn = document.querySelector('.dagger-validate-btn');
+      if (validateBtn) validateBtn.click();
       await new Promise(r => setTimeout(r, 800));
 
       const diag = document.querySelector('.dagger-diag')?.textContent?.trim() || '';
@@ -302,7 +306,7 @@ async function main() {
     assert(uiConfig.foundEditor, 'Dagger editor controls did not mount inside Dagger tab');
     assert(uiConfig.checked === true, 'Dagger checkbox did not auto-check from YAML enabled: true');
     assert(uiConfig.diag.includes('Valid Dagger preset'), `Unexpected diagnostic: ${uiConfig.diag}`);
-    assert(uiConfig.slotRows >= 2, `Expected >=2 slot rows, got ${uiConfig.slotRows}`);
+    assert(uiConfig.slotRows === 2, `Expected exactly 2 slot rows (no duplicates), got ${uiConfig.slotRows}`);
     assert(uiConfig.persistedEnabled === true, 'Preset Editor Dagger tab did not persist metadata.dagger.enabled=true to server!');
 
     console.log('[e2e] 5. Checking Prompt Breakdown (dry-run) shows Dagger blocks and fires 0 LLM calls...');
@@ -327,7 +331,7 @@ async function main() {
       name?: string;
       content?: string;
     }>;
-    const daggerEntries = breakdown.filter((b) => b.type === 'extension' && (b.name || '').startsWith('Dagger:'));
+    const daggerEntries = breakdown.filter((b) => b.type === 'extension' && (b as any).extensionId === 'dagger');
     const nativeWiEntries = breakdown.filter((b) => b.type === 'world_info');
     console.log('[e2e] Prompt Breakdown Dagger entries:', JSON.stringify(daggerEntries.map((e) => e.name)));
     console.log('[e2e] Prompt Breakdown native WI count:', nativeWiEntries.length);

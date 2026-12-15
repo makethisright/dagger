@@ -279,16 +279,32 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
   };
 }
 
+function inferBlockLabel(block: { name?: string; content: string }, node: MessagesNode, fallback: string): string {
+  if (block.name?.trim()) return block.name.trim();
+  const singleVar = block.content.trim().match(/^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$/);
+  const raw = singleVar ? (node.inputs?.[singleVar[1]!] ?? singleVar[1]!) : fallback;
+  const base = raw.split(':').pop()?.split('.')[0] || fallback;
+  return base
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function buildMessages(
   node: MessagesNode,
   inputs: Record<string, unknown>,
   chatHistory: LlmMessage[],
 ): LlmMessage[] {
   const out: LlmMessage[] = [];
-  for (const block of node.stable_prefix ?? []) {
+  (node.stable_prefix ?? []).forEach((block, i) => {
     const content = interpolate(block.content, inputs).trim();
-    if (content) out.push({ role: block.role, content });
-  }
+    if (content) {
+      out.push({
+        role: block.role,
+        content,
+        __daggerLabel: inferBlockLabel(block, node, `Prefix ${i + 1}`),
+      } as LlmMessage);
+    }
+  });
   if (node.history !== undefined) {
     const max = node.history.maxMessages;
     const slice = typeof max === 'number' && max > 0 ? chatHistory.slice(-max) : chatHistory;
@@ -296,10 +312,16 @@ function buildMessages(
       out.push({ ...m, __isChatHistory: true } as LlmMessage);
     }
   }
-  for (const block of node.volatile_suffix ?? []) {
+  (node.volatile_suffix ?? []).forEach((block, i) => {
     const content = interpolate(block.content, inputs).trim();
-    if (content) out.push({ role: block.role, content });
-  }
+    if (content) {
+      out.push({
+        role: block.role,
+        content,
+        __daggerLabel: inferBlockLabel(block, node, `Suffix ${i + 1}`),
+      } as LlmMessage);
+    }
+  });
   return out;
 }
 

@@ -344,17 +344,22 @@ modules:
           council_dir: zp:direction_block
         stable_prefix:
           - role: system
+            name: "Instructions"
             content: "{{rules}}"
           - role: system
+            name: "Character"
             content: "{{character}}"
           - role: system
+            name: "Scenario & Persona"
             content: "{{scenario}}"
         history:
           source: lumi:history
         volatile_suffix:
           - role: system
+            name: "World Info"
             content: "{{wi}}"
           - role: system
+            name: "Inner Council"
             content: "{{council_dir}}"
 
 entry:

@@ -6313,24 +6313,109 @@ var STYLES = `
 .dagger-editor {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   padding: 12px;
+}
+.dagger-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dagger-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.dagger-validate-btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  background: rgba(99, 102, 241, 0.22);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.dagger-validate-btn:hover {
+  background: rgba(99, 102, 241, 0.36);
+  border-color: rgba(129, 140, 248, 0.7);
 }
 .dagger-editor textarea {
   width: 100%;
   min-height: 280px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-  padding: 8px;
+  line-height: 1.45;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.28);
+  color: inherit;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.dagger-diag { font-size: 12px; color: #f87171; white-space: pre-wrap; min-height: 16px; }
+.dagger-diag.ok { color: #4ade80; }
+.dagger-diag.dirty { color: #fbbf24; }
+.dagger-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.dagger-slots:empty { display: none; }
+.dagger-slots-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.65;
+}
+.dagger-slot-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px);
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.dagger-slot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dagger-slot-name {
+  font-size: 12px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.dagger-slot-desc {
+  font-size: 11px;
+  opacity: 0.68;
+  line-height: 1.3;
+}
+.dagger-slot-select {
+  width: 100%;
+  padding: 6px 8px;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(0, 0, 0, 0.25);
-  color: inherit;
+  background: #181a20;
+  color: #e5e7eb;
+  font-size: 12px;
+  outline: none;
 }
-.dagger-diag { font-size: 12px; color: #f87171; white-space: pre-wrap; }
-.dagger-diag.ok { color: #4ade80; }
-.dagger-slots { display: flex; flex-direction: column; gap: 6px; }
-.dagger-slot-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.dagger-slot-select:focus {
+  border-color: rgba(129, 140, 248, 0.75);
+}
 `;
 function esc(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -6380,24 +6465,31 @@ function setup(ctx) {
   const tab = ctx.ui.registerPresetEditorTab({ id: "dagger", title: "Dagger" });
   tab.root.innerHTML = `
     <div class="dagger-editor">
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
-        <input type="checkbox" class="dagger-enabled" />
-        <span>Enable Dagger DAG for this preset</span>
-      </label>
+      <div class="dagger-toolbar">
+        <label class="dagger-toggle">
+          <input type="checkbox" class="dagger-enabled" />
+          <span>Enable Dagger DAG for this preset</span>
+        </label>
+        <button type="button" class="dagger-validate-btn">Validate &amp; Save</button>
+      </div>
       <textarea class="dagger-yaml" placeholder="Paste Dagger YAML (schemaVersion: 1)..."></textarea>
       <div class="dagger-diag"></div>
       <div class="dagger-slots"></div>
     </div>
   `;
   const enabledCb = tab.root.querySelector(".dagger-enabled");
+  const validateBtn = tab.root.querySelector(".dagger-validate-btn");
   const yamlArea = tab.root.querySelector(".dagger-yaml");
   const diagEl = tab.root.querySelector(".dagger-diag");
   const slotsEl = tab.root.querySelector(".dagger-slots");
+  let slotRenderSeq = 0;
   async function renderSlots(preset) {
-    slotsEl.innerHTML = "";
+    const seq = ++slotRenderSeq;
     const slots = Object.entries(preset?.slots ?? {});
-    if (slots.length === 0)
+    if (slots.length === 0) {
+      slotsEl.innerHTML = "";
       return;
+    }
     let connections = [];
     try {
       const list = await ctx.connections?.list({ kind: "llm" });
@@ -6405,12 +6497,30 @@ function setup(ctx) {
         connections = list.map((c) => ({ id: String(c.id), name: String(c.name || c.id) }));
       }
     } catch {}
+    if (seq !== slotRenderSeq)
+      return;
+    slotsEl.innerHTML = "";
+    const title = document.createElement("div");
+    title.className = "dagger-slots-title";
+    title.textContent = "Slot Connections";
+    slotsEl.appendChild(title);
     for (const [slotName, decl] of slots) {
       const row = document.createElement("div");
       row.className = "dagger-slot-row";
-      const label = document.createElement("span");
-      label.textContent = `${slotName}${decl.description ? ` (${decl.description})` : ""}:`;
+      const info = document.createElement("div");
+      info.className = "dagger-slot-info";
+      const nameEl = document.createElement("span");
+      nameEl.className = "dagger-slot-name";
+      nameEl.textContent = slotName;
+      info.appendChild(nameEl);
+      if (decl.description) {
+        const descEl = document.createElement("span");
+        descEl.className = "dagger-slot-desc";
+        descEl.textContent = decl.description;
+        info.appendChild(descEl);
+      }
       const select = document.createElement("select");
+      select.className = "dagger-slot-select";
       const defOpt = document.createElement("option");
       defOpt.value = "";
       defOpt.textContent = "(Active chat connection)";
@@ -6431,7 +6541,7 @@ function setup(ctx) {
         }
         ctx.sendToBackend({ type: "dagger:set_slot_bindings", bindings: slotBindings });
       });
-      row.append(label, select);
+      row.append(info, select);
       slotsEl.appendChild(row);
     }
   }
@@ -6445,11 +6555,12 @@ function setup(ctx) {
     }
     renderSlots(meta ?? null);
   }
-  function applyEditorChange(fromCheckbox) {
+  function validateAndSave(fromCheckbox) {
     const text = yamlArea.value.trim();
     if (!text) {
       diagEl.textContent = "";
       diagEl.className = "dagger-diag";
+      slotsEl.innerHTML = "";
       return;
     }
     try {
@@ -6469,7 +6580,7 @@ function setup(ctx) {
         diagEl.className = "dagger-diag";
         return;
       }
-      diagEl.textContent = parsed.enabled ? "Valid Dagger preset (enabled)" : "Valid Dagger preset (disabled)";
+      diagEl.textContent = parsed.enabled ? "Valid Dagger preset (saved & enabled)" : "Valid Dagger preset (saved & disabled)";
       diagEl.className = "dagger-diag ok";
       ctx.ui.presetEditor.extension.setMetadata(parsed, { immediate: true });
       renderSlots(parsed);
@@ -6478,8 +6589,18 @@ function setup(ctx) {
       diagEl.className = "dagger-diag";
     }
   }
-  enabledCb.addEventListener("change", () => applyEditorChange(true));
-  yamlArea.addEventListener("input", () => applyEditorChange(false));
+  enabledCb.addEventListener("change", () => validateAndSave(true));
+  validateBtn.addEventListener("click", () => validateAndSave(false));
+  yamlArea.addEventListener("input", () => {
+    diagEl.textContent = "Unsaved changes — click Validate & Save";
+    diagEl.className = "dagger-diag dirty";
+  });
+  yamlArea.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      validateAndSave(false);
+    }
+  });
   const offPresetChange = ctx.ui.presetEditor.extension.onChange(() => syncEditorFromHost());
   const offTabActivate = tab.onActivate(() => {
     ctx.sendToBackend({ type: "dagger:get_slot_bindings" });

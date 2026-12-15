@@ -3,6 +3,7 @@ export type NodeKind = 'template' | 'fn' | 'infer' | 'messages';
 export interface MessageBlock {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  name?: string;
 }
 
 export interface LlmMessage {
