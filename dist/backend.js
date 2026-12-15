@@ -6134,6 +6134,7 @@ function createDaggerBackend(spindle2) {
   const latestGenByChat = new Map;
   const startedMeta = new Map;
   const latestPresetByChat = new Map;
+  const wiContentByChat = new Map;
   const bindingsPath = (userId) => `slot-bindings/${userId || "default"}.json`;
   async function loadSlotBindings(userId) {
     try {
@@ -6148,10 +6149,27 @@ function createDaggerBackend(spindle2) {
   }
   async function buildLumiInputs(context, inputMessages, chatMessages) {
     const lastUser = [...chatMessages].reverse().find((m) => m.is_user)?.content ?? "";
-    const wiEntries = context.activatedWorldInfo ?? context.capturedWorldInfo ?? [];
-    const wiText = wiEntries.map((e) => typeof e.content === "string" ? e.content : "").filter(Boolean).join(`
+    const wiEntries = context.capturedWorldInfo ?? context.activatedWorldInfo ?? [];
+    const wiMap = wiContentByChat.get(context.chatId);
+    const rawWiText = wiEntries.map((e) => {
+      const inline = typeof e.content === "string" ? e.content : "";
+      return inline || wiMap?.get(e.id) || "";
+    }).filter(Boolean).join(`
 
 `);
+    let wiText = rawWiText;
+    if (rawWiText && spindle2.macros?.resolve) {
+      try {
+        const res = await spindle2.macros.resolve(rawWiText, {
+          chatId: context.chatId,
+          ...context.characterId ? { characterId: context.characterId } : {},
+          userId: context.userId,
+          commit: false
+        });
+        if (typeof res?.text === "string")
+          wiText = res.text;
+      } catch {}
+    }
     const macroKeys = ["char", "user", "description", "personality", "scenario", "persona"];
     const resolved = {};
     if (spindle2.macros?.resolve) {
@@ -6202,6 +6220,7 @@ function createDaggerBackend(spindle2) {
       if (req.mode === "json") {
         params.response_format = { type: "json_object" };
       }
+      const reasoning = typeof req.reasoning === "string" ? { source: req.reasoning } : req.reasoning;
       const res = await spindle2.generate.raw({
         type: "raw",
         connection_id: connectionId,
@@ -6209,7 +6228,7 @@ function createDaggerBackend(spindle2) {
         ...model ? { model } : {},
         messages: req.messages,
         parameters: params,
-        ...req.reasoning !== undefined ? { reasoning: req.reasoning } : {},
+        ...reasoning !== undefined ? { reasoning } : {},
         ...userId ? { userId } : {},
         signal: req.signal
       });
@@ -6300,6 +6319,42 @@ function createDaggerBackend(spindle2) {
       await persistSnapshot(record.chatId, msg, swipeIdx, snapshot).catch(() => {});
       spindle2.sendToFrontend({ type: "dagger:trackers_updated", chatId: record.chatId, messageId: msg.id, snapshot }, record.userId);
     }
+  }
+  async function isDaggerEnabledForChat(chatId, userId) {
+    if (latestPresetByChat.get(chatId)?.enabled === true)
+      return true;
+    let presetId;
+    if (typeof spindle2.presets?.getActive === "function") {
+      const active = await spindle2.presets.getActive(chatId, userId).catch(() => null);
+      presetId = active?.preset_id;
+    }
+    if (!presetId && typeof spindle2.connections?.list === "function") {
+      const conns = await spindle2.connections.list(userId).catch(() => []);
+      const def = conns.find((c) => c.is_default) ?? conns[0];
+      presetId = def?.preset_id;
+    }
+    if (presetId && typeof spindle2.presets?.get === "function") {
+      const preset = await spindle2.presets.get(presetId, userId).catch(() => null);
+      const dagger = preset?.metadata?.dagger;
+      if (dagger && dagger.enabled === true)
+        return true;
+    }
+    return false;
+  }
+  if (typeof spindle2.registerWorldInfoInterceptor === "function") {
+    spindle2.registerWorldInfoInterceptor(async (ctx) => {
+      if (ctx.purpose === "query" || ctx.entries.length === 0)
+        return;
+      try {
+        if (!await isDaggerEnabledForChat(ctx.chatId, ctx.userId))
+          return;
+        const ids = ctx.entries.map((e) => e.id);
+        wiContentByChat.set(ctx.chatId, new Map(ctx.entries.map((e) => [e.id, e.content])));
+        return { disabled: ids, captured: ids };
+      } catch {
+        return;
+      }
+    }, 100);
   }
   const disposeInterceptor = spindle2.registerInterceptor(async (inputMessages, context) => {
     const preset = context.presetMetadata;

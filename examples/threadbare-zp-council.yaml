@@ -63,6 +63,7 @@ modules:
         kind: infer
         slot: council
         mode: text
+        reasoning: { source: "off" }
         triggerChance: 0.35
         skipValue: ""
         onError: default
@@ -76,13 +77,14 @@ modules:
         prompt: "{{brief}}"
         parameters:
           temperature: 0.9
-          max_tokens: 90
+          max_tokens: 200
         mock: "[DOPPELGÄNG] Don't fold now, gäng — lean straight into the mess and make them blink first."
 
       voice_shadowplay:
         kind: infer
         slot: council
         mode: text
+        reasoning: { source: "off" }
         triggerChance: 0.35
         skipValue: ""
         onError: default
@@ -96,13 +98,14 @@ modules:
         prompt: "{{brief}}"
         parameters:
           temperature: 0.8
-          max_tokens: 90
+          max_tokens: 200
         mock: "[SHADOWPLAY] Check sightlines before touching the drop; nobody leaves an unguarded signal twice."
 
       voice_sensors:
         kind: infer
         slot: council
         mode: text
+        reasoning: { source: "off" }
         triggerChance: 0.30
         skipValue: ""
         onError: default
@@ -116,13 +119,14 @@ modules:
         prompt: "{{brief}}"
         parameters:
           temperature: 0.8
-          max_tokens: 90
+          max_tokens: 200
         mock: "[SENSORS] Wet copper and diesel off the cobbles; someone's boot heel scraped grit ten yards left."
 
       voice_cold_read:
         kind: infer
         slot: council
         mode: text
+        reasoning: { source: "off" }
         triggerChance: 0.35
         skipValue: ""
         onError: default
@@ -136,13 +140,14 @@ modules:
         prompt: "{{brief}}"
         parameters:
           temperature: 0.8
-          max_tokens: 90
+          max_tokens: 200
         mock: "[COLD READ] Watch the hands, not the smile — people rehearse their faces, never their wrists."
 
       voice_statehood:
         kind: infer
         slot: council
         mode: text
+        reasoning: { source: "off" }
         triggerChance: 0.25
         skipValue: ""
         onError: default
@@ -156,13 +161,14 @@ modules:
         prompt: "{{brief}}"
         parameters:
           temperature: 0.9
-          max_tokens: 90
+          max_tokens: 200
         mock: "[STATEHOOD] CLASSIFY THE ASSET. Sentiment is a counter-operational luxury you cannot afford."
 
       voice_entanglement:
         kind: infer
         slot: council
         mode: text
+        reasoning: { source: "off" }
         triggerChance: 0.25
         skipValue: ""
         onError: default
@@ -176,13 +182,14 @@ modules:
         prompt: "{{brief}}"
         parameters:
           temperature: 0.95
-          max_tokens: 90
+          max_tokens: 200
         mock: "[ENTANGLEMENT] Somewhere across the bay a receiver clicks on at the exact second your fingers touch brick."
 
       voice_poetics:
         kind: infer
         slot: council
         mode: text
+        reasoning: { source: "off" }
         triggerChance: 0.30
         skipValue: ""
         onError: default
@@ -196,7 +203,7 @@ modules:
         prompt: "{{brief}}"
         parameters:
           temperature: 0.9
-          max_tokens: 90
+          max_tokens: 200
         mock: "[POETICS] Play it dry and spare — let the rain do the mourning so the characters don't have to."
 
       council_chorus:
@@ -222,12 +229,13 @@ modules:
           (i, ctx) =>
             ctx.empty(i.chorus)
               ? ""
-              : `[Inner Council — weave subtly as subtext, posture, or brief internal flickers without breaking scene flow]\nPressures: FTG ${i.ftg}/10 | ANX ${i.anx}/10 | DEL ${i.del}/10\n${i.chorus}`
+              : `<inner_council note="Weave subtly as subtext, posture, or brief internal flickers without breaking scene flow" pressures="FTG ${i.ftg}/10 | ANX ${i.anx}/10 | DEL ${i.del}/10">\n${i.chorus}\n</inner_council>`
 
       pressure_extract:
         kind: infer
         slot: extractor
         mode: json
+        reasoning: { source: "off" }
         onError: mock
         inputs:
           reply: reply.text
@@ -283,6 +291,7 @@ modules:
           char: lumi:char
           user: lumi:user
         template: |
+          <instructions>
           Write as a grounded, disciplined co-writer portraying {{char}} and the surrounding world; never hijack {{user}}'s thoughts, dialogue, or decisions.
 
           Core craft:
@@ -290,37 +299,56 @@ modules:
           - Anti-echo: never parrot back {{user}}'s last sentence as filler; advance the beat through concrete action, posture, sensory friction, and subtext.
           - Slow-burn fidelity: let silences, small physical tells, and living scenery carry weight. Avoid melodramatic cliché phrases and tidy moralizing wrap-ups.
           - Psychological dimensionality: show contradiction between what people say, how their bodies betray them, and what they actually want.
+          </instructions>
 
-      world_context:
-        kind: template
+      character_block:
+        kind: fn
         inputs:
+          char: lumi:char
           description: lumi:description
           personality: lumi:personality
+        code: |
+          (i, ctx) =>
+            ctx.empty(i.description) && ctx.empty(i.personality)
+              ? ""
+              : `<character name="${i.char}">\n${ctx.join(ctx.compact([
+                  ctx.empty(i.description) ? "" : `<description>\n${String(i.description).trim()}\n</description>`,
+                  ctx.empty(i.personality) ? "" : `<personality>\n${String(i.personality).trim()}\n</personality>`,
+                ]), "\n\n")}\n</character>`
+
+      scenario_block:
+        kind: fn
+        inputs:
           scenario: lumi:scenario
+          user: lumi:user
           persona: lumi:persona
-        template: |
-          [Character]
-          {{description}}
-          {{personality}}
+        code: |
+          (i, ctx) => ctx.join(ctx.compact([
+            ctx.empty(i.scenario) ? "" : `<scenario>\n${String(i.scenario).trim()}\n</scenario>`,
+            ctx.empty(i.persona) ? "" : `<user_persona name="${i.user}">\n${String(i.persona).trim()}\n</user_persona>`,
+          ]), "\n\n")
 
-          [Scenario]
-          {{scenario}}
-
-          [User Persona]
-          {{persona}}
+      world_info_block:
+        kind: fn
+        inputs:
+          wi: lumi:world_info_text
+        code: '(i, ctx) => ctx.empty(i.wi) ? "" : `<world_info>\n${String(i.wi).trim()}\n</world_info>`'
 
       reply_prompt:
         kind: messages
         inputs:
           rules: spine_rules
-          world: world_context
-          wi: lumi:world_info_text
+          character: character_block
+          scenario: scenario_block
+          wi: world_info_block
           council_dir: zp:direction_block
         stable_prefix:
           - role: system
             content: "{{rules}}"
           - role: system
-            content: "{{world}}"
+            content: "{{character}}"
+          - role: system
+            content: "{{scenario}}"
         history:
           source: lumi:history
         volatile_suffix:

@@ -212,7 +212,21 @@ async function main() {
         name: 'Dagger E2E Chat',
       });
 
-      return { imported, perms, enabled, preset, conn, char, chat };
+      // Create a global World Book with a constant entry to verify Dagger captures & suppresses native WI
+      const wb = await api('/world-books', 'POST', { name: 'Portofiro Lore (E2E)' });
+      const wbEntry = wb.ok && wb.json?.id
+        ? await api('/world-books/' + wb.json.id + '/entries', 'POST', {
+            keys: ['portofiro'],
+            content: 'PORTOFIRO_WI_SENTINEL: The tram bells ring twice before fog curfew.',
+            constant: true,
+            enabled: true,
+          })
+        : { ok: false };
+      const wbGlobal = wb.ok && wb.json?.id
+        ? await api('/settings/globalWorldBooks', 'PUT', { value: [wb.json.id] })
+        : { ok: false };
+
+      return { imported, perms, enabled, preset, conn, char, chat, wb, wbEntry, wbGlobal };
     }`);
 
     assert(setup.imported.ok, `import-local failed: ${JSON.stringify(setup.imported)}`);
@@ -314,7 +328,13 @@ async function main() {
       content?: string;
     }>;
     const daggerEntries = breakdown.filter((b) => b.type === 'extension' && (b.name || '').startsWith('Dagger:'));
+    const nativeWiEntries = breakdown.filter((b) => b.type === 'world_info');
     console.log('[e2e] Prompt Breakdown Dagger entries:', JSON.stringify(daggerEntries.map((e) => e.name)));
+    console.log('[e2e] Prompt Breakdown native WI count:', nativeWiEntries.length);
+    assert(
+      nativeWiEntries.length === 0,
+      `Expected 0 native world_info entries in Prompt Breakdown (should be captured by Dagger), got ${nativeWiEntries.length}`,
+    );
     assert(
       daggerEntries.length >= 2,
       `Expected >=2 Dagger entries in Prompt Breakdown, got ${daggerEntries.length}: ${JSON.stringify(breakdown)}`,
@@ -328,6 +348,10 @@ async function main() {
     assert(
       dryRunAllText.includes('Hershel') && dryRunAllText.includes('Portofiro') && dryRunAllText.includes('Midnight on the harborfront'),
       `Dry-run macros did not resolve character fields! Got:\n${dryRunAllText.slice(0, 800)}`,
+    );
+    assert(
+      daggerEntries.some((e) => String(e.content || '').includes('PORTOFIRO_WI_SENTINEL')),
+      `Expected captured World Info inside a Dagger breakdown entry, got: ${JSON.stringify(daggerEntries)}`,
     );
 
     console.log('[e2e] 6. Sending user message and triggering live Dagger generation...');

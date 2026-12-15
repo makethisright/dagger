@@ -95,6 +95,7 @@ export function createDaggerBackend(spindle: SpindleAPI) {
   const latestGenByChat = new Map<string, string>();
   const startedMeta = new Map<string, { targetMessageId?: string; targetSwipeId?: number }>();
   const latestPresetByChat = new Map<string, DaggerPreset>();
+  const wiContentByChat = new Map<string, Map<string, string>>();
 
   const bindingsPath = (userId: string) => `slot-bindings/${userId || 'default'}.json`;
 
@@ -117,11 +118,29 @@ export function createDaggerBackend(spindle: SpindleAPI) {
     chatMessages: ChatGetMessageDTO[],
   ): Promise<LumiInputs> {
     const lastUser = [...chatMessages].reverse().find((m) => m.is_user)?.content ?? '';
-    const wiEntries = context.activatedWorldInfo ?? context.capturedWorldInfo ?? [];
-    const wiText = wiEntries
-      .map((e) => (typeof (e as any).content === 'string' ? (e as any).content : ''))
+    const wiEntries = context.capturedWorldInfo ?? context.activatedWorldInfo ?? [];
+    const wiMap = wiContentByChat.get(context.chatId);
+    const rawWiText = wiEntries
+      .map((e) => {
+        const inline = typeof (e as any).content === 'string' ? (e as any).content : '';
+        return inline || wiMap?.get(e.id) || '';
+      })
       .filter(Boolean)
       .join('\n\n');
+    let wiText = rawWiText;
+    if (rawWiText && spindle.macros?.resolve) {
+      try {
+        const res = await spindle.macros.resolve(rawWiText, {
+          chatId: context.chatId,
+          ...(context.characterId ? { characterId: context.characterId } : {}),
+          userId: context.userId,
+          commit: false,
+        });
+        if (typeof res?.text === 'string') wiText = res.text;
+      } catch {
+        // keep raw world info text
+      }
+    }
 
     const macroKeys = ['char', 'user', 'description', 'personality', 'scenario', 'persona'] as const;
     const resolved: Record<string, string> = {};
@@ -183,6 +202,11 @@ export function createDaggerBackend(spindle: SpindleAPI) {
         params.response_format = { type: 'json_object' };
       }
 
+      const reasoning =
+        typeof req.reasoning === 'string'
+          ? { source: req.reasoning }
+          : req.reasoning;
+
       const res = await spindle.generate.raw({
         type: 'raw',
         connection_id: connectionId,
@@ -190,7 +214,7 @@ export function createDaggerBackend(spindle: SpindleAPI) {
         ...(model ? { model } : {}),
         messages: req.messages as LlmMessageDTO[],
         parameters: params as any,
-        ...(req.reasoning !== undefined ? { reasoning: req.reasoning as any } : {}),
+        ...(reasoning !== undefined ? { reasoning: reasoning as any } : {}),
         ...(userId ? { userId } : {}),
         signal: req.signal,
       } as any);
@@ -312,6 +336,41 @@ export function createDaggerBackend(spindle: SpindleAPI) {
         record.userId,
       );
     }
+  }
+
+  async function isDaggerEnabledForChat(chatId: string, userId?: string): Promise<boolean> {
+    if (latestPresetByChat.get(chatId)?.enabled === true) return true;
+    let presetId: string | null | undefined;
+    if (typeof spindle.presets?.getActive === 'function') {
+      const active = await spindle.presets.getActive(chatId, userId).catch(() => null);
+      presetId = active?.preset_id;
+    }
+    if (!presetId && typeof spindle.connections?.list === 'function') {
+      const conns = await spindle.connections.list(userId).catch(() => []);
+      const def = conns.find((c) => c.is_default) ?? conns[0];
+      presetId = (def as any)?.preset_id;
+    }
+    if (presetId && typeof spindle.presets?.get === 'function') {
+      const preset = await spindle.presets.get(presetId, userId).catch(() => null);
+      const dagger = (preset?.metadata as Record<string, any> | undefined)?.dagger;
+      if (dagger && dagger.enabled === true) return true;
+    }
+    return false;
+  }
+
+  // Capture & suppress native World Info when Dagger is enabled on the active preset
+  if (typeof spindle.registerWorldInfoInterceptor === 'function') {
+    spindle.registerWorldInfoInterceptor(async (ctx) => {
+      if (ctx.purpose === 'query' || ctx.entries.length === 0) return;
+      try {
+        if (!(await isDaggerEnabledForChat(ctx.chatId, ctx.userId))) return;
+        const ids = ctx.entries.map((e) => e.id);
+        wiContentByChat.set(ctx.chatId, new Map(ctx.entries.map((e) => [e.id, e.content])));
+        return { disabled: ids, captured: ids };
+      } catch {
+        return;
+      }
+    }, 100);
   }
 
   // Phase 1: Prompt assembly interceptor
