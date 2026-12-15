@@ -123,31 +123,36 @@ export function createDaggerBackend(spindle: SpindleAPI) {
       .filter(Boolean)
       .join('\n\n');
 
-    let charName = 'Character';
-    let description = '';
-    let personality = '';
-    let scenario = '';
-    if (context.characterId && (spindle as any).characters?.get) {
-      try {
-        const ch = await (spindle as any).characters.get(context.characterId, { userId: context.userId });
-        if (ch) {
-          charName = ch.name || charName;
-          description = ch.description || '';
-          personality = ch.personality || '';
-          scenario = ch.scenario || '';
-        }
-      } catch {
-        // ignore missing character lookup
-      }
+    const macroKeys = ['char', 'user', 'description', 'personality', 'scenario', 'persona'] as const;
+    const resolved: Record<string, string> = {};
+    if (spindle.macros?.resolve) {
+      const opts = {
+        chatId: context.chatId,
+        ...(context.characterId ? { characterId: context.characterId } : {}),
+        userId: context.userId,
+        commit: false,
+      };
+      await Promise.all(
+        macroKeys.map(async (key) => {
+          try {
+            const res = await spindle.macros.resolve(`{{${key}}}`, opts);
+            const text = res?.text ?? '';
+            // Treat unresolved literal {{key}} as empty
+            resolved[key] = text === `{{${key}}}` ? '' : text;
+          } catch {
+            resolved[key] = '';
+          }
+        }),
+      );
     }
 
     return {
-      char: charName,
-      user: 'User',
-      description,
-      personality,
-      scenario,
-      persona: '',
+      char: resolved.char || 'Character',
+      user: resolved.user || 'User',
+      description: resolved.description || '',
+      personality: resolved.personality || '',
+      scenario: resolved.scenario || '',
+      persona: resolved.persona || '',
       last_user_message: lastUser,
       world_info_text: wiText,
       history: toHistoryMessages(inputMessages),

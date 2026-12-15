@@ -320,9 +320,14 @@ async function main() {
       `Expected >=2 Dagger entries in Prompt Breakdown, got ${daggerEntries.length}: ${JSON.stringify(breakdown)}`,
     );
     const dryRunMsgs = (dryRun.json?.messages ?? []) as Array<{ content?: string }>;
+    const dryRunAllText = dryRunMsgs.map((m) => String(m.content || '')).join('\n');
     assert(
-      dryRunMsgs.some((m) => String(m.content || '').includes('Kill sycophancy')),
+      dryRunAllText.includes('Kill sycophancy'),
       'Dry-run assembled messages did not contain ThreadBare spine rules!',
+    );
+    assert(
+      dryRunAllText.includes('Hershel') && dryRunAllText.includes('Portofiro') && dryRunAllText.includes('Midnight on the harborfront'),
+      `Dry-run macros did not resolve character fields! Got:\n${dryRunAllText.slice(0, 800)}`,
     );
 
     console.log('[e2e] 6. Sending user message and triggering live Dagger generation...');
