@@ -173,14 +173,22 @@ async function main() {
       });
       const enabled = await api('/spindle/' + extId + '/enable', 'POST', {});
 
-      const preset = await api('/presets', 'POST', {
-        name: 'ThreadBare x ZP Council (Dagger)',
-        provider: 'custom',
-        is_default: true,
-        blocks: [],
-        parameters: { temperature: 0.8, max_tokens: 512, max_context_length: 16384 },
-        metadata: { dagger: ${JSON.stringify(parsedPreset)} },
-      });
+      // Use the existing active Default preset (which has real Loom blocks) so we test
+      // configuring Dagger directly through the Preset Editor UI!
+      const presetsRes = await api('/presets', 'GET');
+      const presetList = Array.isArray(presetsRes.json)
+        ? presetsRes.json
+        : (presetsRes.json?.data ?? presetsRes.json?.presets ?? []);
+      const defaultPreset = presetList.find((p) => p.name === 'Default') || presetList[0];
+      const preset = defaultPreset
+        ? { ok: true, status: 200, json: defaultPreset }
+        : await api('/presets', 'POST', {
+            name: 'Default',
+            provider: 'custom',
+            is_default: true,
+            blocks: [],
+            parameters: { temperature: 0.8, max_tokens: 512, max_context_length: 16384 },
+          });
 
       const conn = await api('/connections', 'POST', {
         name: 'Dagger Mock OpenAI',
@@ -220,11 +228,104 @@ async function main() {
     const connId = setup.conn.json.id as string;
     await fetch(`${MOCK_LLM_URL}/_mock/reset`, { method: 'POST' });
 
-    console.log(`[e2e] 4. Opening chat /chat/${chatId} in headless Chromium...`);
+    console.log(`[e2e] 4. Opening chat /chat/${chatId} and configuring Dagger via Preset Editor UI...`);
     await mcp.tool('browser_navigate', { url: `${LUMIVERSE_URL}/chat/${chatId}` });
     await new Promise((r) => setTimeout(r, 1500));
 
-    console.log('[e2e] 5. Sending user message and triggering Dagger generation...');
+    // Open Preset Editor (Loom) from UI and switch to Dagger tab
+    const uiConfig = await mcp.evalJson<any>(`async () => {
+      const findBtn = (re) => Array.from(document.querySelectorAll('button, [role="tab"]'))
+        .find(el => re.test((el.textContent || el.getAttribute('title') || el.getAttribute('aria-label') || '').trim()));
+
+      // Open right drawer / Loom presets if not already visible
+      const loomBtn = findBtn(/^(loom|presets?)$/i) || findBtn(/preset|loom/i);
+      if (loomBtn) loomBtn.click();
+      await new Promise(r => setTimeout(r, 600));
+
+      // Click the Dagger tab in the Preset Editor
+      let daggerTab = null;
+      for (let i = 0; i < 15; i++) {
+        daggerTab = findBtn(/^dagger$/i);
+        if (daggerTab) break;
+        await new Promise(r => setTimeout(r, 250));
+      }
+      if (!daggerTab) {
+        return { foundTab: false, buttons: Array.from(document.querySelectorAll('button, [role="tab"]')).map(b => (b.textContent || b.getAttribute('title') || '').trim()).filter(Boolean).slice(0, 40) };
+      }
+      daggerTab.click();
+      await new Promise(r => setTimeout(r, 400));
+
+      const textarea = document.querySelector('.dagger-yaml');
+      const checkbox = document.querySelector('.dagger-enabled');
+      if (!textarea || !checkbox) {
+        return { foundTab: true, foundEditor: false };
+      }
+
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(textarea, ${JSON.stringify(presetYaml)});
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 800));
+
+      const diag = document.querySelector('.dagger-diag')?.textContent?.trim() || '';
+      const slotRows = document.querySelectorAll('.dagger-slot-row').length;
+      const checked = checkbox.checked;
+
+      // Wait for host preset auto-save to flush
+      await new Promise(r => setTimeout(r, 1000));
+      const savedRes = await fetch('/api/v1/presets/${presetId}');
+      const savedPreset = await savedRes.json();
+      return {
+        foundTab: true,
+        foundEditor: true,
+        checked,
+        diag,
+        slotRows,
+        persistedEnabled: savedPreset?.metadata?.dagger?.enabled === true,
+      };
+    }`);
+    console.log('[e2e] Preset Editor UI result:', JSON.stringify(uiConfig));
+    assert(uiConfig.foundTab, `Could not find Dagger tab in Preset Editor UI: ${JSON.stringify(uiConfig)}`);
+    assert(uiConfig.foundEditor, 'Dagger editor controls did not mount inside Dagger tab');
+    assert(uiConfig.checked === true, 'Dagger checkbox did not auto-check from YAML enabled: true');
+    assert(uiConfig.diag.includes('Valid Dagger preset'), `Unexpected diagnostic: ${uiConfig.diag}`);
+    assert(uiConfig.slotRows >= 2, `Expected >=2 slot rows, got ${uiConfig.slotRows}`);
+    assert(uiConfig.persistedEnabled === true, 'Preset Editor Dagger tab did not persist metadata.dagger.enabled=true to server!');
+
+    console.log('[e2e] 5. Checking Prompt Breakdown (dry-run) shows Dagger blocks and fires 0 LLM calls...');
+    const dryRun = await mcp.evalJson<any>(`async () => {
+      const res = await fetch('/api/v1/generate/dry-run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: '${chatId}',
+          connection_id: '${connId}',
+          preset_id: '${presetId}',
+          generation_type: 'normal',
+        }),
+      });
+      return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
+    }`);
+    assert(dryRun.ok, `dry-run failed: ${JSON.stringify(dryRun)}`);
+    const mockAfterDryRun = (await fetch(`${MOCK_LLM_URL}/_mock/requests`).then((r) => r.json())) as { count: number };
+    assert(mockAfterDryRun.count === 0, `Dry-run fired ${mockAfterDryRun.count} live LLM calls (expected 0)!`);
+    const breakdown = (dryRun.json?.breakdown ?? dryRun.json?.tokenCount?.breakdown ?? []) as Array<{
+      type?: string;
+      name?: string;
+      content?: string;
+    }>;
+    const daggerEntries = breakdown.filter((b) => b.type === 'extension' && (b.name || '').startsWith('Dagger:'));
+    console.log('[e2e] Prompt Breakdown Dagger entries:', JSON.stringify(daggerEntries.map((e) => e.name)));
+    assert(
+      daggerEntries.length >= 2,
+      `Expected >=2 Dagger entries in Prompt Breakdown, got ${daggerEntries.length}: ${JSON.stringify(breakdown)}`,
+    );
+    const dryRunMsgs = (dryRun.json?.messages ?? []) as Array<{ content?: string }>;
+    assert(
+      dryRunMsgs.some((m) => String(m.content || '').includes('Kill sycophancy')),
+      'Dry-run assembled messages did not contain ThreadBare spine rules!',
+    );
+
+    console.log('[e2e] 6. Sending user message and triggering live Dagger generation...');
     const genRes = await mcp.evalJson<any>(`async () => {
       const api = async (path, method = 'GET', body) => {
         const res = await fetch('/api/v1' + path, {

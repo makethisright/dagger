@@ -292,7 +292,9 @@ function buildMessages(
   if (node.history !== undefined) {
     const max = node.history.maxMessages;
     const slice = typeof max === 'number' && max > 0 ? chatHistory.slice(-max) : chatHistory;
-    out.push(...slice);
+    for (const m of slice) {
+      out.push({ ...m, __isChatHistory: true } as LlmMessage);
+    }
   }
   for (const block of node.volatile_suffix ?? []) {
     const content = interpolate(block.content, inputs).trim();

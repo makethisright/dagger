@@ -407,8 +407,20 @@ export function createDaggerBackend(spindle: SpindleAPI) {
         }
 
         const assembled = res.outputs.get(replyRef.fqId);
+        if (!Array.isArray(assembled)) {
+          return { messages: inputMessages };
+        }
+        const outMessages = assembled as LlmMessageDTO[];
+        const breakdown = outMessages
+          .map((m, messageIndex) => ({ m, messageIndex }))
+          .filter(({ m }) => (m as unknown as Record<string, unknown>).__isChatHistory !== true)
+          .map(({ m, messageIndex }, i) => ({
+            messageIndex,
+            name: `Dagger: ${replyRef.fqId} #${i + 1} (${m.role})`,
+          }));
         return {
-          messages: Array.isArray(assembled) ? (assembled as LlmMessageDTO[]) : inputMessages,
+          messages: outMessages,
+          breakdown,
         };
       } finally {
         if (!isDryRun) {

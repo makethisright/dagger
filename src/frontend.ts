@@ -203,7 +203,7 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     void renderSlots(meta ?? null);
   }
 
-  function applyEditorChange() {
+  function applyEditorChange(fromCheckbox: boolean) {
     const text = yamlArea.value.trim();
     if (!text) {
       diagEl.textContent = '';
@@ -212,7 +212,13 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     }
     try {
       const parsed = parsePresetYaml(text);
-      parsed.enabled = enabledCb.checked;
+      if (fromCheckbox) {
+        parsed.enabled = enabledCb.checked;
+      } else if (typeof parsed.enabled === 'boolean') {
+        enabledCb.checked = parsed.enabled;
+      } else {
+        parsed.enabled = enabledCb.checked;
+      }
       parsed.rawYaml = text;
       const check = validatePreset(parsed);
       if (!check.ok) {
@@ -220,9 +226,9 @@ export function setup(ctx: SpindleFrontendContext): () => void {
         diagEl.className = 'dagger-diag';
         return;
       }
-      diagEl.textContent = 'Valid Dagger preset';
+      diagEl.textContent = parsed.enabled ? 'Valid Dagger preset (enabled)' : 'Valid Dagger preset (disabled)';
       diagEl.className = 'dagger-diag ok';
-      ctx.ui.presetEditor.extension.setMetadata(parsed as unknown as Record<string, unknown>);
+      ctx.ui.presetEditor.extension.setMetadata(parsed as unknown as Record<string, unknown>, { immediate: true });
       void renderSlots(parsed);
     } catch (err) {
       diagEl.textContent = err instanceof Error ? err.message : String(err);
@@ -230,8 +236,8 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     }
   }
 
-  enabledCb.addEventListener('change', applyEditorChange);
-  yamlArea.addEventListener('input', applyEditorChange);
+  enabledCb.addEventListener('change', () => applyEditorChange(true));
+  yamlArea.addEventListener('input', () => applyEditorChange(false));
   const offPresetChange = ctx.ui.presetEditor.extension.onChange(() => syncEditorFromHost());
   const offTabActivate = tab.onActivate(() => {
     ctx.sendToBackend({ type: 'dagger:get_slot_bindings' });
