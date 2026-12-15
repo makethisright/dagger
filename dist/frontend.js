@@ -6310,6 +6310,38 @@ var STYLES = `
   opacity: 0.65;
   margin-left: auto;
 }
+.dagger-tab-hidden,
+.dagger-blocks-hidden {
+  display: none !important;
+}
+.dagger-toolbar-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: rgba(99, 102, 241, 0.08);
+  border: 1px solid rgba(129, 140, 248, 0.22);
+  font-size: 12px;
+}
+.dagger-toolbar-note {
+  font-size: 11px;
+  opacity: 0.72;
+}
+.dagger-open-tab-btn {
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  background: rgba(99, 102, 241, 0.2);
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.dagger-open-tab-btn:hover {
+  background: rgba(99, 102, 241, 0.35);
+}
 .dagger-editor {
   display: flex;
   flex-direction: column;
@@ -6462,14 +6494,28 @@ function setup(ctx) {
     });
     footers.set(messageId, injected);
   }
+  const toolbarItem = ctx.ui.registerPresetEditorToolbarItem({
+    id: "dagger-toggle",
+    ariaLabel: "Enable Dagger DAG"
+  });
+  toolbarItem.root.innerHTML = `
+    <div class="dagger-toolbar-item">
+      <label class="dagger-toggle">
+        <input type="checkbox" class="dagger-enabled" />
+        <span>Enable Dagger</span>
+      </label>
+      <span class="dagger-toolbar-note" style="display:none;">Blocks replaced by Dagger DAG</span>
+      <button type="button" class="dagger-open-tab-btn" style="display:none;">Edit DAG</button>
+    </div>
+  `;
+  const enabledCb = toolbarItem.root.querySelector(".dagger-enabled");
+  const toolbarNote = toolbarItem.root.querySelector(".dagger-toolbar-note");
+  const openTabBtn = toolbarItem.root.querySelector(".dagger-open-tab-btn");
   const tab = ctx.ui.registerPresetEditorTab({ id: "dagger", title: "Dagger" });
   tab.root.innerHTML = `
     <div class="dagger-editor">
       <div class="dagger-toolbar">
-        <label class="dagger-toggle">
-          <input type="checkbox" class="dagger-enabled" />
-          <span>Enable Dagger DAG for this preset</span>
-        </label>
+        <span style="font-size:12px;opacity:0.75;">Dagger DAG Definition (YAML)</span>
         <button type="button" class="dagger-validate-btn">Validate &amp; Save</button>
       </div>
       <textarea class="dagger-yaml" placeholder="Paste Dagger YAML (schemaVersion: 1)..."></textarea>
@@ -6477,12 +6523,39 @@ function setup(ctx) {
       <div class="dagger-slots"></div>
     </div>
   `;
-  const enabledCb = tab.root.querySelector(".dagger-enabled");
   const validateBtn = tab.root.querySelector(".dagger-validate-btn");
   const yamlArea = tab.root.querySelector(".dagger-yaml");
   const diagEl = tab.root.querySelector(".dagger-diag");
   const slotsEl = tab.root.querySelector(".dagger-slots");
   let slotRenderSeq = 0;
+  function findPresetEditorContainer() {
+    let el = toolbarItem.root.parentElement;
+    while (el && el !== document.body) {
+      if (el.querySelector('[role="tablist"]') || el.querySelector('[class*="blockList"]')) {
+        return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+  function syncPresetEditorChrome(enabled) {
+    toolbarNote.style.display = enabled ? "" : "none";
+    openTabBtn.style.display = enabled ? "" : "none";
+    const container = findPresetEditorContainer();
+    if (!container)
+      return;
+    const tabs = Array.from(container.querySelectorAll('[role="tablist"] [role="tab"]'));
+    for (const t of tabs) {
+      if ((t.textContent || "").trim() === "Dagger") {
+        t.classList.toggle("dagger-tab-hidden", !enabled);
+      }
+    }
+    const blockList = container.querySelector('[class*="blockList"]');
+    const actionBar = container.querySelector('[class*="actionBar"]');
+    blockList?.classList.toggle("dagger-blocks-hidden", enabled);
+    actionBar?.classList.toggle("dagger-blocks-hidden", enabled);
+  }
+  openTabBtn.addEventListener("click", () => tab.activate());
   async function renderSlots(preset) {
     const seq = ++slotRenderSeq;
     const slots = Object.entries(preset?.slots ?? {});
@@ -6546,14 +6619,36 @@ function setup(ctx) {
     }
   }
   function syncEditorFromHost() {
-    const meta = ctx.ui.presetEditor.extension.getState().metadata;
-    enabledCb.checked = Boolean(meta?.enabled);
+    const state = ctx.ui.presetEditor.extension.getState();
+    const meta = state.metadata;
+    const enabled = Boolean(meta?.enabled);
+    enabledCb.checked = enabled;
     if (meta?.rawYaml && document.activeElement !== yamlArea) {
       yamlArea.value = meta.rawYaml;
     } else if (meta && !meta.rawYaml && document.activeElement !== yamlArea) {
       yamlArea.value = JSON.stringify(meta, null, 2);
+    } else if (!meta && document.activeElement !== yamlArea) {
+      yamlArea.value = "";
     }
+    syncPresetEditorChrome(enabled);
+    requestAnimationFrame(() => syncPresetEditorChrome(enabled));
     renderSlots(meta ?? null);
+  }
+  function handleToggleChange() {
+    const enabled = enabledCb.checked;
+    const current = ctx.ui.presetEditor.extension.getState().metadata ?? {};
+    const text = yamlArea.value.trim();
+    if (enabled && text) {
+      validateAndSave(true);
+      syncPresetEditorChrome(true);
+      return;
+    }
+    const next = { ...current, enabled };
+    ctx.ui.presetEditor.extension.setMetadata(next, { immediate: true });
+    syncPresetEditorChrome(enabled);
+    if (!enabled) {
+      ctx.ui.presetEditor.extension.activateBuiltinTab("blocks");
+    }
   }
   function validateAndSave(fromCheckbox) {
     const text = yamlArea.value.trim();
@@ -6583,13 +6678,14 @@ function setup(ctx) {
       diagEl.textContent = parsed.enabled ? "Valid Dagger preset (saved & enabled)" : "Valid Dagger preset (saved & disabled)";
       diagEl.className = "dagger-diag ok";
       ctx.ui.presetEditor.extension.setMetadata(parsed, { immediate: true });
+      syncPresetEditorChrome(Boolean(parsed.enabled));
       renderSlots(parsed);
     } catch (err) {
       diagEl.textContent = err instanceof Error ? err.message : String(err);
       diagEl.className = "dagger-diag";
     }
   }
-  enabledCb.addEventListener("change", () => validateAndSave(true));
+  enabledCb.addEventListener("change", handleToggleChange);
   validateBtn.addEventListener("click", () => validateAndSave(false));
   yamlArea.addEventListener("input", () => {
     diagEl.textContent = "Unsaved changes — click Validate & Save";
@@ -6660,6 +6756,8 @@ function setup(ctx) {
     offChat();
     offSwipe();
     tab.destroy();
+    toolbarItem.destroy();
+    syncPresetEditorChrome(false);
     for (const el of footers.values())
       ctx.dom.uninject(el);
     footers.clear();

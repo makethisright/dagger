@@ -256,22 +256,42 @@ async function main() {
       if (loomBtn) loomBtn.click();
       await new Promise(r => setTimeout(r, 600));
 
-      // Click the Dagger tab in the Preset Editor
-      let daggerTab = null;
-      for (let i = 0; i < 15; i++) {
-        daggerTab = findBtn(/^dagger$/i);
-        if (daggerTab) break;
-        await new Promise(r => setTimeout(r, 250));
+      // Before enabling Dagger: tablist is visible, Dagger tab is hidden, block list is visible
+      const checkbox = document.querySelector('.dagger-enabled');
+      const daggerTabBefore = findBtn(/^dagger$/i);
+      const tablistBefore = Boolean(document.querySelector('[role="tablist"]'));
+      const daggerHiddenBefore = daggerTabBefore
+        ? getComputedStyle(daggerTabBefore).display === 'none'
+        : false;
+      const blockListBefore = document.querySelector('[class*="blockList"]');
+      const blocksVisibleBefore = blockListBefore
+        ? getComputedStyle(blockListBefore).display !== 'none'
+        : false;
+
+      if (!checkbox) {
+        return { foundToggle: false, tablistBefore };
       }
-      if (!daggerTab) {
-        return { foundTab: false, buttons: Array.from(document.querySelectorAll('button, [role="tab"]')).map(b => (b.textContent || b.getAttribute('title') || '').trim()).filter(Boolean).slice(0, 40) };
+
+      // Toggle Enable Dagger ON from the main preset tab
+      checkbox.click();
+      await new Promise(r => setTimeout(r, 400));
+
+      const daggerTab = findBtn(/^dagger$/i);
+      const daggerVisibleAfter = daggerTab
+        ? getComputedStyle(daggerTab).display !== 'none'
+        : false;
+      const blocksHiddenAfter = blockListBefore
+        ? getComputedStyle(blockListBefore).display === 'none'
+        : false;
+
+      if (!daggerTab || !daggerVisibleAfter) {
+        return { foundToggle: true, foundTab: false, tablistBefore, daggerHiddenBefore, daggerVisibleAfter, blocksHiddenAfter };
       }
       daggerTab.click();
       await new Promise(r => setTimeout(r, 400));
 
       const textarea = document.querySelector('.dagger-yaml');
-      const checkbox = document.querySelector('.dagger-enabled');
-      if (!textarea || !checkbox) {
+      if (!textarea) {
         return { foundTab: true, foundEditor: false };
       }
 
@@ -295,6 +315,11 @@ async function main() {
       return {
         foundTab: true,
         foundEditor: true,
+        tablistBefore,
+        daggerHiddenBefore,
+        blocksVisibleBefore,
+        daggerVisibleAfter,
+        blocksHiddenAfter,
         checked,
         diag,
         slotRows,
@@ -302,6 +327,11 @@ async function main() {
       };
     }`);
     console.log('[e2e] Preset Editor UI result:', JSON.stringify(uiConfig));
+    assert(uiConfig.tablistBefore === true, 'Tablist should stay mounted when Dagger is off (no layout jump)');
+    assert(uiConfig.daggerHiddenBefore === true, 'Dagger tab button should be hidden when Dagger is off');
+    assert(uiConfig.blocksVisibleBefore === true, 'Block list should be visible when Dagger is off');
+    assert(uiConfig.daggerVisibleAfter === true, 'Dagger tab button should appear when Dagger is enabled');
+    assert(uiConfig.blocksHiddenAfter === true, 'Block list should hide when Dagger is enabled');
     assert(uiConfig.foundTab, `Could not find Dagger tab in Preset Editor UI: ${JSON.stringify(uiConfig)}`);
     assert(uiConfig.foundEditor, 'Dagger editor controls did not mount inside Dagger tab');
     assert(uiConfig.checked === true, 'Dagger checkbox did not auto-check from YAML enabled: true');
