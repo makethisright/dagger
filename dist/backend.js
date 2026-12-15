@@ -5807,7 +5807,7 @@ async function evaluateTargets(targets, opts) {
       edges.push([from, to]);
     }
   };
-  const resolveInput = async (rawRef, currentNs, consumerId) => {
+  const resolveInput = async (rawRef, currentNs, consumerId, consumerDepth) => {
     const ref = parseRef(rawRef, currentNs);
     if (ref.kind === "lumi") {
       addEdge(`lumi:${ref.key}`, consumerId);
@@ -5822,10 +5822,10 @@ async function evaluateTargets(targets, opts) {
       return opts.prevTrackers[ref.key];
     }
     addEdge(ref.fqId, consumerId);
-    const val = await evalNode(ref.fqId);
+    const val = await evalNode(ref.fqId, consumerDepth + 1, consumerId);
     return extractProp(val, ref.prop);
   };
-  const evalNode = (fqId) => {
+  const evalNode = (fqId, depth, parentId) => {
     if (outputs.has(fqId))
       return Promise.resolve(outputs.get(fqId));
     if (inflight.has(fqId))
@@ -5852,13 +5852,18 @@ async function evaluateTargets(targets, opts) {
             durationMs: Date.now() - t0,
             skipped: true
           };
+          opts.onProgress?.({ nodeId: fqId, depth, status: "skipped", parentId });
           return skipVal;
         }
       }
       const inputEntries = Object.entries(node.inputs ?? {});
-      const resolvedPairs = await Promise.all(inputEntries.map(async ([k, rawRef]) => [k, await resolveInput(rawRef, ns, fqId)]));
+      if (inputEntries.length > 0) {
+        opts.onProgress?.({ nodeId: fqId, depth, status: "waiting", parentId });
+      }
+      const resolvedPairs = await Promise.all(inputEntries.map(async ([k, rawRef]) => [k, await resolveInput(rawRef, ns, fqId, depth)]));
       const resolvedInputs = Object.fromEntries(resolvedPairs);
       opts.onNodeStart?.(fqId);
+      opts.onProgress?.({ nodeId: fqId, depth, status: "running", parentId });
       try {
         let result;
         if (node.kind === "template") {
@@ -5878,6 +5883,7 @@ async function evaluateTargets(targets, opts) {
           output: result,
           durationMs: Date.now() - t0
         };
+        opts.onProgress?.({ nodeId: fqId, depth, status: "done", parentId });
         return result;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -5892,6 +5898,7 @@ async function evaluateTargets(targets, opts) {
             durationMs: Date.now() - t0,
             error: msg
           };
+          opts.onProgress?.({ nodeId: fqId, depth, status: "error", parentId });
           return fb;
         }
         if (node.kind === "infer" && node.onError === "mock" && node.mock !== undefined) {
@@ -5904,6 +5911,7 @@ async function evaluateTargets(targets, opts) {
             durationMs: Date.now() - t0,
             error: msg
           };
+          opts.onProgress?.({ nodeId: fqId, depth, status: "error", parentId });
           return node.mock;
         }
         traceNodes[fqId] = {
@@ -5914,13 +5922,14 @@ async function evaluateTargets(targets, opts) {
           durationMs: Date.now() - t0,
           error: msg
         };
+        opts.onProgress?.({ nodeId: fqId, depth, status: "error", parentId });
         throw err;
       }
     })();
     inflight.set(fqId, p);
     return p;
   };
-  await Promise.all(targets.map((t) => evalNode(t)));
+  await Promise.all(targets.map((t) => evalNode(t, 0)));
   return {
     outputs,
     trace: {
@@ -6413,6 +6422,9 @@ function createDaggerBackend(spindle2) {
       })
     ];
     const seed = `${context.chatId}:${context.generationId || Date.now()}`;
+    if (!isDryRun) {
+      spindle2.sendToFrontend({ type: "dagger:progress", chatId: context.chatId, reset: true }, context.userId);
+    }
     try {
       const res = await evaluateTargets(phase1Targets, {
         preset,
@@ -6424,9 +6436,9 @@ function createDaggerBackend(spindle2) {
         isDryRun,
         signal: context.signal,
         infer: createInferHandler(context.userId, defaultConnId, bindings),
-        onNodeStart: (nodeId) => {
+        onProgress: (evt) => {
           if (!isDryRun) {
-            spindle2.sendToFrontend({ type: "dagger:progress", chatId: context.chatId, nodeId }, context.userId);
+            spindle2.sendToFrontend({ type: "dagger:progress", chatId: context.chatId, ...evt }, context.userId);
           }
         }
       });
@@ -6471,14 +6483,18 @@ function createDaggerBackend(spindle2) {
         }
         return clean;
       });
+      if (!isDryRun) {
+        spindle2.sendToFrontend({ type: "dagger:progress", chatId: context.chatId, phase1Done: true }, context.userId);
+      }
       return {
         messages: outMessages,
         breakdown
       };
-    } finally {
+    } catch (err) {
       if (!isDryRun) {
         spindle2.sendToFrontend({ type: "dagger:progress", chatId: context.chatId, done: true }, context.userId);
       }
+      throw err;
     }
   }, {
     priority: 100,
@@ -6507,6 +6523,7 @@ function createDaggerBackend(spindle2) {
     if (!rec)
       return;
     phase1Records.delete(genId);
+    spindle2.sendToFrontend({ type: "dagger:progress", chatId: rec.chatId, done: true }, rec.userId);
     if (payload.error)
       return;
     const messageId = payload.messageId || meta?.targetMessageId;
@@ -6518,6 +6535,17 @@ function createDaggerBackend(spindle2) {
       }
     });
     pendingPhase2.set(rec.chatId, job);
+  });
+  const offStopped = spindle2.on("GENERATION_STOPPED", (payload) => {
+    const genId = payload.generationId;
+    const rec = genId ? phase1Records.get(genId) : undefined;
+    if (genId) {
+      phase1Records.delete(genId);
+      startedMeta.delete(genId);
+    }
+    if (rec) {
+      spindle2.sendToFrontend({ type: "dagger:progress", chatId: rec.chatId, done: true }, rec.userId);
+    }
   });
   const offFrontend = spindle2.onFrontendMessage(async (raw, userId) => {
     const msg = raw;
@@ -6583,6 +6611,7 @@ function createDaggerBackend(spindle2) {
       disposeInterceptor();
       offStarted();
       offEnded();
+      offStopped();
       offFrontend();
     }
   };

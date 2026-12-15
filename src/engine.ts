@@ -37,6 +37,13 @@ export interface LumiInputs {
   [key: string]: unknown;
 }
 
+export interface ProgressEvent {
+  nodeId: string;
+  depth: number;
+  status: 'waiting' | 'running' | 'done' | 'skipped' | 'error';
+  parentId?: string;
+}
+
 export interface EvalOptions {
   preset: DaggerPreset;
   phase: 'phase1' | 'phase2';
@@ -50,6 +57,7 @@ export interface EvalOptions {
   signal?: AbortSignal;
   infer: InferHandler;
   onNodeStart?: (nodeId: string) => void;
+  onProgress?: (event: ProgressEvent) => void;
 }
 
 export interface EvalResult {
@@ -140,7 +148,12 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
     }
   };
 
-  const resolveInput = async (rawRef: string, currentNs: string, consumerId: string): Promise<unknown> => {
+  const resolveInput = async (
+    rawRef: string,
+    currentNs: string,
+    consumerId: string,
+    consumerDepth: number,
+  ): Promise<unknown> => {
     const ref = parseRef(rawRef, currentNs);
     if (ref.kind === 'lumi') {
       addEdge(`lumi:${ref.key}`, consumerId);
@@ -155,11 +168,11 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
       return opts.prevTrackers[ref.key];
     }
     addEdge(ref.fqId, consumerId);
-    const val = await evalNode(ref.fqId);
+    const val = await evalNode(ref.fqId, consumerDepth + 1, consumerId);
     return extractProp(val, ref.prop);
   };
 
-  const evalNode = (fqId: string): Promise<unknown> => {
+  const evalNode = (fqId: string, depth: number, parentId?: string): Promise<unknown> => {
     if (outputs.has(fqId)) return Promise.resolve(outputs.get(fqId));
     if (inflight.has(fqId)) return inflight.get(fqId)!;
 
@@ -186,18 +199,24 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
             durationMs: Date.now() - t0,
             skipped: true,
           };
+          opts.onProgress?.({ nodeId: fqId, depth, status: 'skipped', parentId });
           return skipVal;
         }
       }
 
-      // Resolve all inputs concurrently
       const inputEntries = Object.entries(node.inputs ?? {});
+      if (inputEntries.length > 0) {
+        opts.onProgress?.({ nodeId: fqId, depth, status: 'waiting', parentId });
+      }
+
+      // Resolve all inputs concurrently
       const resolvedPairs = await Promise.all(
-        inputEntries.map(async ([k, rawRef]) => [k, await resolveInput(rawRef, ns, fqId)] as const),
+        inputEntries.map(async ([k, rawRef]) => [k, await resolveInput(rawRef, ns, fqId, depth)] as const),
       );
       const resolvedInputs = Object.fromEntries(resolvedPairs);
 
       opts.onNodeStart?.(fqId);
+      opts.onProgress?.({ nodeId: fqId, depth, status: 'running', parentId });
 
       try {
         let result: unknown;
@@ -219,6 +238,7 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
           output: result,
           durationMs: Date.now() - t0,
         };
+        opts.onProgress?.({ nodeId: fqId, depth, status: 'done', parentId });
         return result;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -233,6 +253,7 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
             durationMs: Date.now() - t0,
             error: msg,
           };
+          opts.onProgress?.({ nodeId: fqId, depth, status: 'error', parentId });
           return fb;
         }
         if (node.kind === 'infer' && node.onError === 'mock' && node.mock !== undefined) {
@@ -245,6 +266,7 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
             durationMs: Date.now() - t0,
             error: msg,
           };
+          opts.onProgress?.({ nodeId: fqId, depth, status: 'error', parentId });
           return node.mock;
         }
         traceNodes[fqId] = {
@@ -255,6 +277,7 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
           durationMs: Date.now() - t0,
           error: msg,
         };
+        opts.onProgress?.({ nodeId: fqId, depth, status: 'error', parentId });
         throw err;
       }
     })();
@@ -263,7 +286,7 @@ export async function evaluateTargets(targets: string[], opts: EvalOptions): Pro
     return p;
   };
 
-  await Promise.all(targets.map((t) => evalNode(t)));
+  await Promise.all(targets.map((t) => evalNode(t, 0)));
 
   return {
     outputs,

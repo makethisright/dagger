@@ -6268,16 +6268,36 @@ function validatePreset(input) {
 var STYLES = `
 .dagger-status-bar {
   display: none;
-  padding: 6px 12px;
-  font-size: 12px;
+  padding: 8px 12px;
+  font-size: 11px;
+  line-height: 1.45;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: var(--surface-2, rgba(30, 32, 40, 0.9));
+  background: var(--surface-2, rgba(24, 26, 34, 0.94));
   border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  border-radius: 6px;
+  border-radius: 8px;
   margin: 4px 8px;
   color: var(--text-muted, #c9d1d9);
+  max-height: 168px;
+  overflow-y: auto;
 }
-.dagger-status-bar.visible { display: flex; align-items: center; gap: 8px; }
+.dagger-status-bar.visible { display: flex; flex-direction: column; gap: 2px; }
+.dagger-deriv-header {
+  font-weight: 600;
+  opacity: 0.85;
+  margin-bottom: 2px;
+}
+.dagger-deriv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: nowrap;
+}
+.dagger-deriv-row.skipped { opacity: 0.45; }
+.dagger-deriv-row.done { opacity: 0.72; }
+.dagger-deriv-row.running { color: #93c5fd; }
+.dagger-deriv-row.error { color: #f87171; }
+.dagger-deriv-status { font-size: 10px; opacity: 0.85; }
 .dagger-tracker-footer {
   display: flex;
   flex-wrap: wrap;
@@ -6462,6 +6482,57 @@ function setup(ctx) {
   const statusHost = ctx.ui.mount("chat_composer_above");
   const statusBar = ctx.dom.createElement("div", { class: "dagger-status-bar" });
   statusHost.appendChild(statusBar);
+  const derivNodes = new Map;
+  let derivHeader = "Evaluating derivation";
+  function renderDerivTree() {
+    if (derivNodes.size === 0) {
+      statusBar.classList.remove("visible");
+      statusBar.innerHTML = "";
+      return;
+    }
+    const childrenByParent = new Map;
+    const roots = [];
+    for (const n of derivNodes.values()) {
+      if (n.parentId && derivNodes.has(n.parentId)) {
+        const list = childrenByParent.get(n.parentId) ?? [];
+        list.push(n);
+        childrenByParent.set(n.parentId, list);
+      } else {
+        roots.push(n);
+      }
+    }
+    const ordered = [];
+    const seen = new Set;
+    const walk = (node) => {
+      if (seen.has(node.nodeId))
+        return;
+      seen.add(node.nodeId);
+      ordered.push(node);
+      for (const child of childrenByParent.get(node.nodeId) ?? [])
+        walk(child);
+    };
+    for (const r of roots)
+      walk(r);
+    for (const n of derivNodes.values())
+      walk(n);
+    const icon = {
+      waiting: "…",
+      running: "●",
+      done: "✓",
+      skipped: "–",
+      error: "✗"
+    };
+    const rowsHtml = ordered.map((n) => {
+      const pad = n.depth * 14;
+      const prefix = n.depth > 0 ? "└ " : "";
+      return `<div class="dagger-deriv-row ${esc(n.status)}" style="padding-left:${pad}px">
+          <span>${prefix}${esc(n.nodeId)}</span>
+          <span class="dagger-deriv-status">${icon[n.status] ?? ""} ${esc(n.status)}</span>
+        </div>`;
+    }).join("");
+    statusBar.innerHTML = `<div class="dagger-deriv-header">${esc(derivHeader)}</div>${rowsHtml}`;
+    statusBar.classList.add("visible");
+  }
   function renderFooter(chatId, messageId, snapshot) {
     snapshots.set(messageId, { chatId, snapshot });
     const bubble = ctx.dom.findMessageElement(messageId);
@@ -6708,11 +6779,27 @@ function setup(ctx) {
       return;
     if (msg.type === "dagger:progress") {
       if (msg.done) {
+        derivNodes.clear();
+        derivHeader = "Evaluating derivation";
         statusBar.classList.remove("visible");
-        statusBar.textContent = "";
-      } else {
-        statusBar.textContent = `Evaluating derivation: ${msg.nodeId}...`;
+        statusBar.innerHTML = "";
+      } else if (msg.reset) {
+        derivNodes.clear();
+        derivHeader = "Evaluating derivation…";
+        statusBar.innerHTML = `<div class="dagger-deriv-header">${esc(derivHeader)}</div>`;
         statusBar.classList.add("visible");
+      } else if (msg.phase1Done) {
+        derivHeader = "Derivation complete — streaming reply…";
+        renderDerivTree();
+      } else if (typeof msg.nodeId === "string") {
+        const prev = derivNodes.get(msg.nodeId);
+        derivNodes.set(msg.nodeId, {
+          nodeId: msg.nodeId,
+          depth: typeof msg.depth === "number" ? msg.depth : prev?.depth ?? 0,
+          status: typeof msg.status === "string" ? msg.status : "running",
+          parentId: typeof msg.parentId === "string" ? msg.parentId : prev?.parentId
+        });
+        renderDerivTree();
       }
       return;
     }

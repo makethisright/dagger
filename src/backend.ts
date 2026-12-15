@@ -420,6 +420,9 @@ export function createDaggerBackend(spindle: SpindleAPI) {
       ];
 
       const seed = `${context.chatId}:${context.generationId || Date.now()}`;
+      if (!isDryRun) {
+        spindle.sendToFrontend({ type: 'dagger:progress', chatId: context.chatId, reset: true }, context.userId);
+      }
       try {
         const res = await evaluateTargets(phase1Targets, {
           preset,
@@ -431,10 +434,10 @@ export function createDaggerBackend(spindle: SpindleAPI) {
           isDryRun,
           signal: context.signal,
           infer: createInferHandler(context.userId, defaultConnId, bindings),
-          onNodeStart: (nodeId) => {
+          onProgress: (evt) => {
             if (!isDryRun) {
               spindle.sendToFrontend(
-                { type: 'dagger:progress', chatId: context.chatId, nodeId },
+                { type: 'dagger:progress', chatId: context.chatId, ...evt },
                 context.userId,
               );
             }
@@ -486,14 +489,21 @@ export function createDaggerBackend(spindle: SpindleAPI) {
           }
           return clean as LlmMessageDTO;
         });
+        if (!isDryRun) {
+          spindle.sendToFrontend(
+            { type: 'dagger:progress', chatId: context.chatId, phase1Done: true },
+            context.userId,
+          );
+        }
         return {
           messages: outMessages,
           breakdown,
         };
-      } finally {
+      } catch (err) {
         if (!isDryRun) {
           spindle.sendToFrontend({ type: 'dagger:progress', chatId: context.chatId, done: true }, context.userId);
         }
+        throw err;
       }
     },
     {
@@ -516,7 +526,7 @@ export function createDaggerBackend(spindle: SpindleAPI) {
     });
   });
 
-  // Phase 2: Post-turn trackers
+  // Phase 2: Post-turn trackers & clear derivation display once streaming ends
   const offEnded = spindle.on('GENERATION_ENDED', (payload) => {
     const genId = payload.generationId || (payload.chatId ? latestPhase1ByChat.get(payload.chatId) : undefined);
     const meta = genId ? startedMeta.get(genId) : undefined;
@@ -524,6 +534,7 @@ export function createDaggerBackend(spindle: SpindleAPI) {
     const rec = genId ? phase1Records.get(genId) : undefined;
     if (!rec) return;
     phase1Records.delete(genId!);
+    spindle.sendToFrontend({ type: 'dagger:progress', chatId: rec.chatId, done: true }, rec.userId);
     if ((payload as any).error) return;
 
     const messageId = payload.messageId || meta?.targetMessageId;
@@ -535,6 +546,18 @@ export function createDaggerBackend(spindle: SpindleAPI) {
       }
     });
     pendingPhase2.set(rec.chatId, job);
+  });
+
+  const offStopped = spindle.on('GENERATION_STOPPED', (payload) => {
+    const genId = payload.generationId;
+    const rec = genId ? phase1Records.get(genId) : undefined;
+    if (genId) {
+      phase1Records.delete(genId);
+      startedMeta.delete(genId);
+    }
+    if (rec) {
+      spindle.sendToFrontend({ type: 'dagger:progress', chatId: rec.chatId, done: true }, rec.userId);
+    }
   });
 
   // Frontend RPC handlers
@@ -606,6 +629,7 @@ export function createDaggerBackend(spindle: SpindleAPI) {
       disposeInterceptor();
       offStarted();
       offEnded();
+      offStopped();
       offFrontend();
     },
   };
